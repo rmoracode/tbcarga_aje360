@@ -1,0 +1,50 @@
+name: Descargar Mayoristas (mes actual)
+on:
+  workflow_dispatch:
+    inputs:
+      mes_objetivo:
+        description: Mes en espanol; vacio usa el actual en Guatemala
+        required: false
+        default: ""
+      anio_objetivo:
+        description: Anio; vacio usa el actual en Guatemala
+        required: false
+        default: ""
+concurrency:
+  group: tableau-scrape-ventas
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  descargar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - uses: actions/cache@v4
+        id: navegador
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+      - if: steps.navegador.outputs.cache-hit != 'true'
+        run: playwright install --with-deps chromium
+      - if: steps.navegador.outputs.cache-hit == 'true'
+        run: playwright install-deps chromium
+      - name: Descargar y validar mes y canal
+        env:
+          TABLEAU_USER: ${{ secrets.TABLEAU_USER }}
+          TABLEAU_PASSWORD: ${{ secrets.TABLEAU_PASSWORD }}
+          MES_OBJETIVO: ${{ inputs.mes_objetivo }}
+          ANIO_OBJETIVO: ${{ inputs.anio_objetivo }}
+          SALIDA_DIR: ./salida
+        run: python scripts/descargar_mayoristas.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mayoristas-validado
+          path: salida/*.csv
+          retention-days: 7
+          if-no-files-found: error
