@@ -39,6 +39,7 @@ SUCURSAL = os.environ.get("SUCURSAL", "AJEMAYA SUCURSAL BARBERENA")
 MES_OBJETIVO = os.environ.get("MES_OBJETIVO", "agosto")
 MES_A_DESMARCAR = os.environ.get("MES_A_DESMARCAR", "")
 ANIO_OBJETIVO = os.environ.get("ANIO_OBJETIVO") or str(datetime.now(timezone.utc).year)
+FORMATO_SALIDA = os.environ.get("FORMATO_SALIDA", "CSV")
 SALIDA_DIR = os.environ.get("SALIDA_DIR", "./salida")
 os.makedirs(SALIDA_DIR, exist_ok=True)
 
@@ -448,7 +449,7 @@ def main() -> int:
 
             for scope in (fr, pagina):
                 try:
-                    radio_csv = scope.get_by_text("CSV", exact=True)
+                    radio_csv = scope.get_by_text(FORMATO_SALIDA, exact=True)
                     if radio_csv.count() > 0:
                         radio_csv.first.click()
                         break
@@ -500,7 +501,8 @@ def main() -> int:
             with pagina.expect_download(timeout=600000) as info_descarga:
                 boton_final.click()
             descarga = info_descarga.value
-            nombre = f"{MES_OBJETIVO}_{SUCURSAL.replace(' ', '_')}.csv"
+            extension = "xlsx" if FORMATO_SALIDA == "Excel" else "csv"
+            nombre = f"{MES_OBJETIVO}_{SUCURSAL.replace(' ', '_')}.{extension}"
             ruta_salida = os.path.join(SALIDA_DIR, nombre)
             descarga.save_as(ruta_salida)
             print(f"OK -- Archivo descargado: {ruta_salida} ({os.path.getsize(ruta_salida):,} bytes)", flush=True)

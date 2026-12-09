@@ -11,8 +11,16 @@ MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto
 
 
 def validar_csv(raw, mes, anio):
-    texto = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8-sig")
-    filas = list(csv.DictReader(io.StringIO(texto), delimiter="\t"))
+    if raw.startswith(b"PK"):
+        import openpyxl
+        libro = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        valores = iter(libro.active.values)
+        encabezados = next(valores)
+        filas = [dict(zip(encabezados, fila)) for fila in valores]
+        libro.close()
+    else:
+        texto = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8-sig")
+        filas = list(csv.DictReader(io.StringIO(texto), delimiter="\t"))
     if not filas:
         raise ValueError("Descarga vacia: se conserva el parquet vigente")
     campo_mes = next((c for c in filas[0] if "fecha_liquidacion" in c), None)
@@ -36,13 +44,14 @@ def main():
     os.environ["ANIO_OBJETIVO"] = anio
     os.environ["MES_A_DESMARCAR"] = ""
     os.environ["SUCURSAL"] = "MAYORISTAS_TODAS"
+    os.environ["FORMATO_SALIDA"] = "Excel"
     import descargar
     descargar.URL_VISTA = ("https://bitableau.ajegroup.com/#/site/Cam/views/Reportera_Comercial/DATAPARAANALISIS?" +
                            urlencode({":iid": "1", "desc_canal": CANAL, ":refresh": "yes"}))
     descargar.main()
-    archivos = list(Path(descargar.SALIDA_DIR).glob("*.csv"))
+    archivos = list(Path(descargar.SALIDA_DIR).glob("*.xlsx"))
     if len(archivos) != 1:
-        raise ValueError("Se esperaba exactamente un CSV completo de Mayoristas")
+        raise ValueError("Se esperaba exactamente un Excel completo de Mayoristas")
     print(validar_csv(archivos[0].read_bytes(), mes, anio), flush=True)
 
 
