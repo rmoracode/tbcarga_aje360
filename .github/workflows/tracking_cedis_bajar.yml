@@ -1,0 +1,45 @@
+name: Tracking Cedis - bajar Vertical por mes (Tableau)
+
+on:
+  workflow_dispatch:
+    inputs:
+      meses:
+        description: "Meses del control FECHA, separados por coma (como se ven: 1/09/2026,1/10/2026)"
+        required: false
+        default: "1/12/2026"
+      hojas:
+        description: "Tablas a bajar, separadas por coma"
+        required: false
+        default: "Vertical xCedis"
+      origen:
+        description: "Origen (SELL IN / SELL OUT)"
+        required: false
+        default: "SELL IN"
+
+jobs:
+  bajar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: playwright install --with-deps chromium
+      - name: Bajar tablas
+        env:
+          TABLEAU_USER: ${{ secrets.TABLEAU_USER }}
+          TABLEAU_PASSWORD: ${{ secrets.TABLEAU_PASSWORD }}
+          MESES: ${{ github.event.inputs.meses }}
+          HOJAS: ${{ github.event.inputs.hojas }}
+          ORIGEN: ${{ github.event.inputs.origen }}
+          SALIDA_DIR: ./salida
+        run: python scripts/tracking_cedis_bajar.py
+      - name: Subir resultado (1 dia)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tracking-cedis-bajar
+          path: salida/
+          retention-days: 1
