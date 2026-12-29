@@ -1,0 +1,29 @@
+name: Tracking Cedis - prueba de lectura (Tableau)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: playwright install --with-deps chromium
+      - name: Probar vista Vertical
+        env:
+          TABLEAU_USER: ${{ secrets.TABLEAU_USER }}
+          TABLEAU_PASSWORD: ${{ secrets.TABLEAU_PASSWORD }}
+          SALIDA_DIR: ./salida
+        run: python scripts/tracking_cedis_probe.py
+      - name: Subir resultado (3 dias)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tracking-cedis-probe
+          path: salida/
+          retention-days: 1
