@@ -1,0 +1,35 @@
+name: Tracking Cedis - exploración de la interfaz (Tableau)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mes_fecha:
+        description: "Fecha del control FECHA a elegir (d/m/aaaa)"
+        required: false
+        default: "1/12/2026"
+
+jobs:
+  explorar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: playwright install --with-deps chromium
+      - name: Explorar tablero Vertical
+        env:
+          TABLEAU_USER: ${{ secrets.TABLEAU_USER }}
+          TABLEAU_PASSWORD: ${{ secrets.TABLEAU_PASSWORD }}
+          MES_FECHA: ${{ github.event.inputs.mes_fecha }}
+          SALIDA_DIR: ./salida
+        run: python scripts/tracking_cedis_explorar.py
+      - name: Subir capturas (1 dia)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tracking-cedis-explorar
+          path: salida/
+          retention-days: 1
