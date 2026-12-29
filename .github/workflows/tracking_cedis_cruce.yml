@@ -1,0 +1,51 @@
+name: Tracking Cedis - cruce sucursal x canal x marca (Tableau)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mes:
+        description: "Mes del control FECHA (como se ve: 1/12/2026)"
+        required: false
+        default: "1/12/2026"
+      cedis:
+        description: "Sucursales separadas por coma (vacio = todas)"
+        required: false
+        default: ""
+      canales:
+        description: "Canales separados por coma (vacio = todos)"
+        required: false
+        default: ""
+      debug:
+        description: "Capturas (1 = si)"
+        required: false
+        default: "0"
+
+jobs:
+  cruce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: playwright install --with-deps chromium
+      - name: Bajar cruce
+        env:
+          TABLEAU_USER: ${{ secrets.TABLEAU_USER }}
+          TABLEAU_PASSWORD: ${{ secrets.TABLEAU_PASSWORD }}
+          MES: ${{ github.event.inputs.mes }}
+          CEDIS: ${{ github.event.inputs.cedis }}
+          CANALES: ${{ github.event.inputs.canales }}
+          DEBUG_CAPTURAS: ${{ github.event.inputs.debug }}
+          SALIDA_DIR: ./salida
+        run: python scripts/tracking_cedis_cruce.py
+      - name: Subir resultado (1 dia)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tracking-cedis-cruce-${{ github.run_id }}
+          path: salida/
+          retention-days: 1
