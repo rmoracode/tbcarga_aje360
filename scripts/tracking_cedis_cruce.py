@@ -15,7 +15,7 @@ URL_VISTA = "https://bitableau.ajegroup.com/#/site/Cam/views/TrackingCEDIS/Verti
 MES = os.environ.get("MES", "1/12/2026").strip()
 CEDIS = [c.strip() for c in os.environ.get("CEDIS", "").split(",") if c.strip()] or ["GT AMATI", "GT Z17", "GT VN", "GT MIXCO", "GT TECULUTAN", "GT CHIMAL", "GT XELA", "GT BARBERENA", "GT MAZATE", "GT SAN MARCOS", "GT PLANTA"]
 CANALES = [c.strip() for c in os.environ.get("CANALES", "").split(",") if c.strip()] or ["ECONORED", "TRADICIONAL", "TERCERO MAYORISTAS", "MODERNO", "HORECA", "HOGAR OFICINA DELIVERY", "INSTITUCIONAL", "E-COMMERCE", "CRUCERISTAS", "OTROS CONSUMO EN EL LUGAR"]
-HOJAS = [h.strip() for h in os.environ.get("HOJAS", "Vertical xMarca").split(",") if h.strip()]
+CANALES_SOLO = [c.strip() for c in os.environ.get("CANALES", "").split(",") if c.strip()]
 ORIGEN = os.environ.get("ORIGEN", "SELL IN")
 DEBUG = os.environ.get("DEBUG_CAPTURAS", "0") == "1"
 RE_FECHA = re.compile(r"^\d{1,2}/\d{1,2}/\d{4}$")
@@ -244,6 +244,84 @@ def limpiar(s):
     return re.sub(r"[^A-Za-z0-9]+", "_", s).strip("_")
 
 
+def leer_tsv(ruta):
+    raw = open(ruta, "rb").read()
+    for enc in ("utf-16", "utf-8-sig", "latin-1"):
+        try:
+            t = raw.decode(enc); break
+        except Exception:
+            continue
+    return [l.split("\t") for l in t.splitlines() if l.strip()]
+
+
+def canales_con_datos(ruta):
+    """Canales (filas de xCanal, sin Grand Total) con alguna medida distinta de cero."""
+    out = []
+    for r in leer_tsv(ruta)[1:]:
+        if not r or r[0].strip().lower() in ("grand total", "total general"):
+            continue
+        for v in r[1:]:
+            v = v.strip().replace(",", "").replace("%", "")
+            try:
+                if abs(float(v)) > 0:
+                    out.append(r[0].strip()); break
+            except Exception:
+                pass
+    return out
+
+
+def canal_todo(pag, fr):
+    """Deja el filtro CANAL en (All)."""
+    for intento in range(3):
+        try:
+            pag.keyboard.press("Escape"); time.sleep(1)
+            lab = fr.get_by_text("CANAL:", exact=True).first
+            b = lab.bounding_box()
+            pag.mouse.click(b["x"] + 30, b["y"] + b["height"] + 14); time.sleep(2)
+            for sc in scopes(pag):
+                try:
+                    ins = sc.locator("input[type=checkbox]:visible")
+                    if ins.count() == 0:
+                        continue
+                    for k in range(ins.count()):
+                        t = ins.nth(k).evaluate("e=>{let l=e.closest('label');if(l)return l.innerText.trim();let p=e.parentElement;for(let k=0;k<4&&p;k++){if(p.innerText&&p.innerText.trim())return p.innerText.trim().slice(0,40);p=p.parentElement}return ''}")
+                        if t.strip() == "(All)":
+                            if not ins.nth(k).is_checked():
+                                ins.nth(k).click(timeout=5000)
+                            for sc2 in (sc, pag, fr):
+                                try:
+                                    ap = sc2.get_by_text(re.compile(r"^(Apply|Aplicar)$"))
+                                    if ap.count() > 0:
+                                        ap.first.click(timeout=5000); break
+                                except Exception:
+                                    pass
+                            time.sleep(6)
+                            try:
+                                pag.keyboard.press("Escape")
+                            except Exception:
+                                pass
+                            log("  CANAL -> (All)")
+                            return True
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        time.sleep(2)
+    return False
+
+
+def filtrar_con_reintento(pag, fr, etiqueta, valor, intentos=3):
+    for _ in range(intentos):
+        try:
+            pag.keyboard.press("Escape")
+        except Exception:
+            pass
+        time.sleep(1)
+        if poner_filtro(pag, fr, etiqueta, valor):
+            return True
+    return False
+
+
 with sync_playwright() as p:
     nav = p.chromium.launch(headless=True)
     ctx = nav.new_context(viewport={"width": 1900, "height": 1000}, accept_downloads=True)
@@ -257,28 +335,50 @@ with sync_playwright() as p:
     fr = frame_viz(pag, 2) or fr
     if not elegir_actual(pag, fr, RE_FECHA, MES, "FECHA"):
         raise SystemExit("no se pudo elegir el mes")
-    shot(pag, "00_mes")
     hechos = 0
+    mes_k = limpiar(MES)
     for cedi in CEDIS:
         fr = frame_viz(pag, 2) or fr
-        if not poner_filtro(pag, fr, "CEDI:", cedi):
+        if not filtrar_con_reintento(pag, fr, "CEDI:", cedi):
             log(f"CEDI {cedi}: no se pudo filtrar"); continue
-        shot(pag, f"cedi_{limpiar(cedi)}")
-        for canal in CANALES:
+        # corte «todos los canales»: canal, marca y familia de la sucursal
+        base = f"{mes_k}__{limpiar(cedi)}__TODOS__"
+        ok_canal = False
+        for hoja in ("Vertical xCanal", "Vertical xMarca", "Vertical xFamilia"):
+            try:
+                if bajar_hoja(pag, fr, hoja, base + limpiar(hoja)):
+                    hechos += 1
+                    if hoja == "Vertical xCanal":
+                        ok_canal = True
+            except Exception as e:
+                log("  error:", type(e).__name__, str(e)[:100])
+            try:
+                pag.keyboard.press("Escape")
+            except Exception:
+                pass
+        lista = CANALES
+        if ok_canal:
+            try:
+                lista = canales_con_datos(os.path.join(SALIDA_DIR, base + "Vertical_xCanal.csv")) or CANALES
+            except Exception as e:
+                log("  no se pudo leer xCanal:", e)
+        log(f"CEDI {cedi}: canales con datos = {len(lista)}")
+        for canal in lista:
+            if CANALES_SOLO and canal not in CANALES_SOLO:
+                continue
             fr = frame_viz(pag, 2) or fr
-            if not poner_filtro(pag, fr, "CANAL:", canal):
+            if not filtrar_con_reintento(pag, fr, "CANAL:", canal):
                 log(f"  canal {canal}: no se pudo filtrar"); continue
-            shot(pag, f"canal_{limpiar(cedi)}_{limpiar(canal)}")
-            for hoja in HOJAS:
-                dest = f"{limpiar(MES)}__{limpiar(cedi)}__{limpiar(canal)}__{limpiar(hoja)}"
-                try:
-                    if bajar_hoja(pag, fr, hoja, dest):
-                        hechos += 1
-                except Exception as e:
-                    log("  error:", type(e).__name__, str(e)[:100])
-                try:
-                    pag.keyboard.press("Escape")
-                except Exception:
-                    pass
+            dest = f"{mes_k}__{limpiar(cedi)}__{limpiar(canal)}__Vertical_xMarca"
+            try:
+                if bajar_hoja(pag, fr, "Vertical xMarca", dest):
+                    hechos += 1
+            except Exception as e:
+                log("  error:", type(e).__name__, str(e)[:100])
+            try:
+                pag.keyboard.press("Escape")
+            except Exception:
+                pass
+        canal_todo(pag, fr)
     log("archivos:", hechos)
     nav.close()
