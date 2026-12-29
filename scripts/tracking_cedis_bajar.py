@@ -90,19 +90,44 @@ def elegir_en_control(pag, fr, etiqueta_actual_re, valor, nombre):
 
 
 def abrir_menu_descargar(pag):
-    sels = ['[data-tb-test-id="viz-viewer-toolbar-button-download"]', 'button[aria-label="Download"]', '[title="Download"]',
-            '[data-tb-test-id*="download" i]', 'button:has-text("Download")']
-    for s in sels:
+    """Busca el boton Download de la barra en la pagina y en los frames; si no, clic por coordenadas."""
+    cand = []
+    for si, scope in enumerate(todos_los_scopes(pag)):
         try:
-            loc = pag.locator(s)
-            n = loc.count()
-            log(f"  selector descargar {s!r}: {n}")
-            if n > 0:
-                loc.first.click(timeout=8000)
+            loc = scope.locator("button, [role=button], [data-tb-test-id], [title], [aria-label]")
+            for k in range(min(loc.count(), 400)):
+                el = loc.nth(k)
+                try:
+                    b = el.bounding_box()
+                    if not b or b["y"] > 90 or b["x"] < 1300:
+                        continue
+                    at = el.evaluate("e => [e.getAttribute('aria-label')||'', e.getAttribute('title')||'', e.getAttribute('data-tb-test-id')||'', (e.innerText||'').trim().slice(0,20)]")
+                    cand.append((si, k, round(b["x"]), round(b["y"]), at))
+                except Exception:
+                    pass
+        except Exception:
+            pass
+    for c in cand:
+        log("  barra:", c)
+    for si, k, x, y, at in cand:
+        if any("download" in (a or "").lower() or "descarg" in (a or "").lower() for a in at):
+            try:
+                todos_los_scopes(pag)[si].locator("button, [role=button], [data-tb-test-id], [title], [aria-label]").nth(k).click(timeout=8000)
                 time.sleep(2)
+                log("  Download abierto por atributo")
                 return True
-        except Exception as e:
-            log(f"  selector {s!r} fallo: {type(e).__name__}")
+            except Exception as e:
+                log("  clic por atributo fallo:", type(e).__name__)
+    # respaldo: el icono Download esta entre los iconos de comentarios y pantalla completa
+    for x, y in ((1708, 57), (1722, 57), (1727, 57)):
+        try:
+            pag.mouse.click(x, y); time.sleep(2)
+            vis = textos_visibles(pag)
+            if any(re.search(r"crosstab|image|pdf", t, re.I) for t in vis):
+                log(f"  Download abierto por coordenadas ({x},{y})")
+                return True
+        except Exception:
+            pass
     return False
 
 
