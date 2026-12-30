@@ -257,7 +257,7 @@ def canales_con_datos(ruta):
     """Canales (filas de xCanal, sin Grand Total) con alguna medida distinta de cero."""
     out = []
     for r in leer_tsv(ruta)[1:]:
-        if not r or r[0].strip().lower() in ("grand total", "total general"):
+        if not r or not r[0].strip() or r[0].strip().lower() in ("grand total", "total general"):
             continue
         for v in r[1:]:
             v = v.strip().replace(",", "").replace("%", "")
@@ -398,7 +398,7 @@ with sync_playwright() as p:
                 log("  no se pudo leer xCanal:", e)
         log(f"CEDI {cedi}: canales con datos = {len(lista)}")
         for canal in lista:
-            if CANALES_SOLO and canal not in CANALES_SOLO:
+            if not canal.strip() or (CANALES_SOLO and canal not in CANALES_SOLO):
                 continue
             fr = frame_viz(pag, 6) or fr
             if not filtrar_con_reintento(pag, fr, "CANAL:", canal):
