@@ -339,9 +339,14 @@ def preparar(pag, cedi=None, canal=None):
         if cedi and not filtrar_con_reintento(pag, fr, "CEDI:", cedi):
             continue
         fr = frame_viz(pag, 6) or fr
-        if canal and not filtrar_con_reintento(pag, fr, "CANAL:", canal):
-            continue
-        return fr
+        if canal:
+            if not filtrar_con_reintento(pag, fr, "CANAL:", canal):
+                continue
+        else:
+            # Tableau recuerda el filtro de la vuelta anterior: dejar CANAL en (All) de forma explicita
+            if not canal_todo(pag, fr):
+                log("  aviso: no se pudo confirmar CANAL=(All)")
+        return frame_viz(pag, 6) or fr
     return None
 
 
