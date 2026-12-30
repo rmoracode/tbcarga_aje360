@@ -322,7 +322,8 @@ def filtrar_con_reintento(pag, fr, etiqueta, valor, intentos=3):
 
 
 def preparar(pag, cedi=None, canal=None):
-    """Recarga el tablero y deja origen, mes y (opcional) sucursal/canal."""
+    """Recarga el tablero y deja origen, mes y (opcional) sucursal/canal.
+    Orden importante: CANAL=(All) ANTES de elegir la sucursal (si no, el clic en (All) toca la lista de sucursales)."""
     for intento in range(3):
         try:
             pag.goto(URL_VISTA, wait_until="domcontentloaded", timeout=90000)
@@ -336,16 +337,20 @@ def preparar(pag, cedi=None, canal=None):
         if not elegir_actual(pag, fr, RE_FECHA, MES, "FECHA"):
             continue
         fr = frame_viz(pag, 6) or fr
+        if not canal:
+            if not canal_todo(pag, fr):
+                log("  aviso: no se pudo confirmar CANAL=(All)")
+            try:
+                pag.keyboard.press("Escape")
+            except Exception:
+                pass
+            time.sleep(1)
+            fr = frame_viz(pag, 6) or fr
         if cedi and not filtrar_con_reintento(pag, fr, "CEDI:", cedi):
             continue
         fr = frame_viz(pag, 6) or fr
-        if canal:
-            if not filtrar_con_reintento(pag, fr, "CANAL:", canal):
-                continue
-        else:
-            # Tableau recuerda el filtro de la vuelta anterior: dejar CANAL en (All) de forma explicita
-            if not canal_todo(pag, fr):
-                log("  aviso: no se pudo confirmar CANAL=(All)")
+        if canal and not filtrar_con_reintento(pag, fr, "CANAL:", canal):
+            continue
         return frame_viz(pag, 6) or fr
     return None
 
