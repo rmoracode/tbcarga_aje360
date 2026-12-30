@@ -50,14 +50,13 @@ def scopes(pag):
 
 def frame_viz(pag, intentos=18):
     for i in range(intentos):
-        time.sleep(10)
         for f in pag.frames:
             try:
                 if f.get_by_text(RE_FECHA).count() > 0:
-                    log(f"viz lista tras {(i+1)*10}s")
                     return f
             except Exception:
                 pass
+        time.sleep(5)
     return None
 
 
@@ -322,31 +321,61 @@ def filtrar_con_reintento(pag, fr, etiqueta, valor, intentos=3):
     return False
 
 
+def preparar(pag, cedi=None, canal=None):
+    """Recarga el tablero y deja origen, mes y (opcional) sucursal/canal."""
+    for intento in range(3):
+        try:
+            pag.goto(URL_VISTA, wait_until="domcontentloaded", timeout=90000)
+        except Exception as e:
+            log("  recarga fallo:", type(e).__name__)
+        fr = frame_viz(pag, 30)
+        if fr is None:
+            continue
+        elegir_actual(pag, fr, re.compile(r"^SELL (IN|OUT)$"), ORIGEN, "ORIGEN")
+        fr = frame_viz(pag, 6) or fr
+        if not elegir_actual(pag, fr, RE_FECHA, MES, "FECHA"):
+            continue
+        fr = frame_viz(pag, 6) or fr
+        if cedi and not filtrar_con_reintento(pag, fr, "CEDI:", cedi):
+            continue
+        fr = frame_viz(pag, 6) or fr
+        if canal and not filtrar_con_reintento(pag, fr, "CANAL:", canal):
+            continue
+        return fr
+    return None
+
+
+def bajar_seguro(pag, fr, hoja, dest, cedi, canal):
+    """Intenta bajar la hoja; si la pantalla quedo en mal estado, recarga y reintenta una vez."""
+    if bajar_hoja(pag, fr, hoja, dest):
+        return True, fr
+    try:
+        pag.keyboard.press("Escape")
+    except Exception:
+        pass
+    fr2 = preparar(pag, cedi, canal)
+    if fr2 is None:
+        return False, fr
+    return bajar_hoja(pag, fr2, hoja, dest), fr2
+
+
 with sync_playwright() as p:
     nav = p.chromium.launch(headless=True)
     ctx = nav.new_context(viewport={"width": 1900, "height": 1000}, accept_downloads=True)
     pag = ctx.new_page()
     login(pag)
-    pag.goto(URL_VISTA, wait_until="domcontentloaded", timeout=90000)
-    fr = frame_viz(pag)
-    if fr is None:
-        raise SystemExit("no cargo el tablero")
-    elegir_actual(pag, fr, re.compile(r"^SELL (IN|OUT)$"), ORIGEN, "ORIGEN")
-    fr = frame_viz(pag, 2) or fr
-    if not elegir_actual(pag, fr, RE_FECHA, MES, "FECHA"):
-        raise SystemExit("no se pudo elegir el mes")
     hechos = 0
     mes_k = limpiar(MES)
     for cedi in CEDIS:
-        fr = frame_viz(pag, 2) or fr
-        if not filtrar_con_reintento(pag, fr, "CEDI:", cedi):
-            log(f"CEDI {cedi}: no se pudo filtrar"); continue
-        # corte «todos los canales»: canal, marca y familia de la sucursal
+        fr = preparar(pag, cedi)
+        if fr is None:
+            log(f"CEDI {cedi}: no se pudo preparar"); continue
         base = f"{mes_k}__{limpiar(cedi)}__TODOS__"
         ok_canal = False
         for hoja in ("Vertical xCanal", "Vertical xMarca", "Vertical xFamilia"):
             try:
-                if bajar_hoja(pag, fr, hoja, base + limpiar(hoja)):
+                ok, fr = bajar_seguro(pag, fr, hoja, base + limpiar(hoja), cedi, None)
+                if ok:
                     hechos += 1
                     if hoja == "Vertical xCanal":
                         ok_canal = True
@@ -366,19 +395,23 @@ with sync_playwright() as p:
         for canal in lista:
             if CANALES_SOLO and canal not in CANALES_SOLO:
                 continue
-            fr = frame_viz(pag, 2) or fr
+            fr = frame_viz(pag, 6) or fr
             if not filtrar_con_reintento(pag, fr, "CANAL:", canal):
-                log(f"  canal {canal}: no se pudo filtrar"); continue
+                fr = preparar(pag, cedi, canal)
+                if fr is None:
+                    log(f"  canal {canal}: no se pudo filtrar"); continue
             dest = f"{mes_k}__{limpiar(cedi)}__{limpiar(canal)}__Vertical_xMarca"
             try:
-                if bajar_hoja(pag, fr, "Vertical xMarca", dest):
+                ok, fr = bajar_seguro(pag, fr, "Vertical xMarca", dest, cedi, canal)
+                if ok:
                     hechos += 1
+                else:
+                    log(f"  sin tabla de marcas: {cedi} / {canal}")
             except Exception as e:
                 log("  error:", type(e).__name__, str(e)[:100])
             try:
                 pag.keyboard.press("Escape")
             except Exception:
                 pass
-        canal_todo(pag, fr)
     log("archivos:", hechos)
     nav.close()
